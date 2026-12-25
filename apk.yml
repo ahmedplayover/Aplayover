@@ -11,4 +11,4 @@ jobs:
         with: {gradle-version: '8.7'}
       - run: gradle assembleRelease
       - uses: actions/upload-artifact@v4
-        with: {name: Whiteboard-v27, path: build/outputs/apk/release/*.apk}
+        with: {name: Whiteboard-v29, path: build/outputs/apk/release/*.apk}

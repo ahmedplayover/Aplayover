@@ -6442,19 +6442,27 @@ async function smartRun() {
   }));
   try {
     const ink = str.map((i) => [i.pts.map((p) => Math.round(p[0] - x0)), i.pts.map((p) => Math.round(p[1] - y0)), []]);
-    let v;
-    if (window.AndroidInk) v = await new Promise((ok, no) => {
-      const id = "k" + Date.now();
-      inkCb[id] = ok;
-      setTimeout(no, 8e3);
-      AndroidInk.recognize(id, SM.lang, JSON.stringify(ink));
-    });
-    else {
-      const ctl = new AbortController();
-      setTimeout(() => ctl.abort(), 7e3);
-      const r = await fetch("https://inputtools.google.com/request?itc=" + SM.lang + "-t-i0-handwrit&app=demopage", { method: "POST", signal: ctl.signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ options: "enable_pre_space", requests: [{ writing_guide: { writing_area_width: Math.ceil(x1 - x0) + 20, writing_area_height: Math.ceil(y1 - y0) + 20 }, ink, language: SM.lang }] }) });
-      v = (await r.json())[1][0][1][0];
+    const langs = [...new Set(["ar", "en", SM.lang])];
+    const res = [];
+    for (const lg of langs) {
+      try {
+        let r = "";
+        if (window.AndroidInk) r = await new Promise((ok, no) => {
+          const id = "k" + Date.now() + lg;
+          inkCb[id] = ok;
+          setTimeout(no, 5e3);
+          AndroidInk.recognize(id, lg, JSON.stringify(ink));
+        });
+        else {
+          const ctl = new AbortController();
+          setTimeout(() => ctl.abort(), 5e3);
+          const q = await fetch("https://inputtools.google.com/request?itc=" + lg + "-t-i0-handwrit&app=demopage", { method: "POST", signal: ctl.signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ options: "enable_pre_space", requests: [{ writing_guide: { writing_area_width: Math.ceil(x1 - x0) || 1, writing_area_height: Math.ceil(y1 - y0) || 1 }, ink: ink, language: lg }] }) });
+          r = (await q.json())[1][0][1][0];
+        }
+        if (r) res.push({ lg: lg, t: r });
+      } catch (e) { }
     }
+    const v = wbPick(res, str);
     if (!v) throw 0;
     const a = page.items;
     if (P() !== page || str.some((i) => !a.includes(i)) || a.filter((i) => i.fp).length !== str.length) {
@@ -6470,6 +6478,7 @@ async function smartRun() {
     if (/[\u0600-\u06FF]/.test(v)) it.x = x1 - (textBox(it)[2] - x0);
     it.y = (y0 + y1) / 2 - s * 0.6;
     a.push({ t: "D", its }, it);
+    wbChips(res, it);
     page.redo = [];
     persist();
     redraw();
@@ -7059,6 +7068,7 @@ body.dk .x,body.dk #bsx,body.dk .pcard .hd .x{background:#3a3f4a!important}body.
 <script>function inkDownload() {
   if (window.AndroidInk) {
     AndroidInk.download(SM.lang);
+    ["ar", "en"].forEach((l) => l !== SM.lang && AndroidInk.download(l));
     toast("بدأ تنزيل اللغة");
   } else toast("التنزيل غير متاح هنا: يحتاج تشغيل السبورة داخل تطبيق أندرويد فيه InkBridge");
 }
@@ -8369,6 +8379,18 @@ $("fo").addEventListener("change",function(e){var f=e.target.files[0];if(!f||!/\
 /* عند مغادرة السبورة تُغلق النوافذ الجانبية */
 new MutationObserver(function(){if(!document.body.classList.contains("home"))return;vidStop();var p=$("vp");if(p){p.querySelector("video").pause();p.remove()}["calc","aud","tp","cps"].forEach(function(i){var e=$(i);e&&e.remove()});for(var k in AIDS){AIDS[k].el.remove();delete AIDS[k]}}).observe(document.body,{attributes:true,attributeFilter:["class"]});
 </script>
+<style>#wbch{position:fixed;left:50%;transform:translateX(-50%);top:70px;z-index:40;display:flex;gap:8px;padding:8px;background:#fff;border-radius:30px;box-shadow:0 4px 16px rgba(0,0,0,.25);max-width:94vw;overflow-x:auto}#wbch button{min-width:52px;height:46px;padding:0 16px;border-radius:23px;background:#eef1f8;color:#111;font-size:22px;white-space:nowrap}</style>
+<script>
+var wbLast=localStorage.getItem('wblg')||'';
+function wbFits(r){var ar=/[\u0600-\u06FF]/.test(r.t),la=/[A-Za-z\u00C0-\u024F]/.test(r.t);return r.lg==='ar'?ar:r.lg==='en'?la:true}
+function wbPick(res,str){if(!res.length)return '';var ok=res.filter(wbFits);if(!ok.length)ok=res;
+var rl=0,lr=0;str.forEach(function(i){var a=i.pts[0],b=i.pts[i.pts.length-1],dx=b[0]-a[0],dy=b[1]-a[1];if(Math.abs(dx)>Math.abs(dy)){if(dx<0)rl+=-dx;else lr+=dx}});
+var want=rl>lr*1.5?'ar':lr>rl*1.5?'en':(wbLast||SM.lang);
+return (ok.filter(function(r){return r.lg===want})[0]||ok[0]).t}
+function wbChips(res,it){var o=document.getElementById('wbch');if(o)o.remove();var seen={};seen[it.text]=1;var alt=res.filter(function(r){if(seen[r.t])return false;seen[r.t]=1;return true});if(!alt.length)return;
+o=document.createElement('div');o.id='wbch';alt.forEach(function(r){var b=document.createElement('button');b.textContent=r.t;b.onclick=function(){it.text=r.t;wbLast=r.lg;localStorage.setItem('wblg',r.lg);o.remove();persist();redraw()};o.appendChild(b)});
+var x=document.createElement('button');x.textContent='✕';x.onclick=function(){o.remove()};o.appendChild(x);document.body.appendChild(o);setTimeout(function(){o.remove()},8000)}
+</script>
 </body></html>
 <style>.aid,#cps{direction:ltr}.aid,.aid *{pointer-events:none!important}.aid .hit,.aid button,.aid .ar{pointer-events:auto!important}
 #cps .cc,#cps .cpn{background:transparent!important;color:transparent}#cps svg{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}#cps .cx{width:36px;height:36px}</style>
@@ -8756,7 +8778,7 @@ async function start(){
  function paint(){try{g.fillStyle=PAPER[bgParts(P().bg)[0]].bg}catch(e){g.fillStyle="#fff"}g.fillRect(0,0,c.width,c.height);g.drawImage(cv,0,0,c.width,c.height);
   if(cam&&cam.style.visibility!=="hidden"){var r=cam.getBoundingClientRect(),v=cam.firstChild,z=c.width/innerWidth,n=Math.min(v.videoWidth,v.videoHeight);if(!n)return;g.save();g.beginPath();if(opt.round)g.arc((r.x+r.width/2)*z,(r.y+r.height/2)*z,r.width*z/2,0,7);else g.rect(r.x*z,r.y*z,r.width*z,r.height*z);g.clip();g.drawImage(v,(v.videoWidth-n)/2,(v.videoHeight-n)/2,n,n,r.x*z,r.y*z,r.width*z,r.height*z);g.restore()}}
  paint();var iv=setInterval(paint,50),st=c.captureStream(20);a&&a.getAudioTracks().forEach(function(t){st.addTrack(t)});
- var type=["video/mp4;codecs=avc1.42E01F,mp4a.40.2","video/mp4;codecs=avc1,opus","video/mp4","video/webm"].find(function(t){return MediaRecorder.isTypeSupported(t)}),mp4=type.indexOf("mp4")>0,parts=[],sec=0;
+ var type=["video/mp4;codecs=avc1.42E01F,mp4a.40.2","video/webm;codecs=vp8,opus","video/webm"].find(function(t){return MediaRecorder.isTypeSupported(t)}),mp4=type.indexOf("mp4")>0,parts=[],sec=0;
  var m=new MediaRecorder(st,{mimeType:type,videoBitsPerSecond:{360:6e5,480:9e5,720:15e5,1080:25e5}[opt.q]});
  var bar=el("trec",'<button data-r="s" style="background:#dc2626">■</button><button data-r="p">⏸</button>'+(cam?'<button data-r="c">📷</button>':'')+(a?'<button data-r="m">🎤</button>':'')+'<b>00:00</b>');
  var tick=setInterval(function(){if(m.state!=="recording")return;sec++;bar.querySelector("b").textContent=("0"+(sec/60|0)).slice(-2)+":"+("0"+sec%60).slice(-2);if(sec>=600)m.stop()},1000);
@@ -8773,9 +8795,8 @@ function done(blob,mp4,voice,sec){var ext=mp4?"mp4":"webm",u=URL.createObjectURL
   if(k==="save")return deliver("lesson."+ext,blob.type,blob);
   if(!(window.Android&&Android.shareFile))return toast("المشاركة متاحة داخل التطبيق");var r=new FileReader();r.onload=function(){Android.shareFile("lesson-v27."+ext,blob.type,r.result.split(",")[1])};r.readAsDataURL(blob)})}
 var CAP='<svg class="i" viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#2563eb" stroke-width="2"><path d="M2 9l10-5 10 5-10 5zM6 11v5c3 3 9 3 12 0v-5"/></svg>';
-TLS.teach=["المعلم",function(){return CAP}];
-try{if(TBC.order.indexOf("teach")<0)TBC.order.splice(TBC.order.indexOf("pen")+1,0,"teach");TBC.off=TBC.off.filter(function(k){return k!=="teach"});saveTbc();buildTb();ui()}catch(e){}
-var act=tbAct;tbAct=function(k){if(k==="teach")return menu();if(k==="record")return record();return act.apply(this,arguments)};
+try{TBC.order=TBC.order.filter(function(k){return k!=="teach"});TBC.off=TBC.off.filter(function(k){return k!=="teach"});delete TLS.teach;saveTbc();buildTb();ui()}catch(e){}
+var act=tbAct;tbAct=function(k){if(k==="record")return record();return act.apply(this,arguments)};
 new MutationObserver(function(){if(!document.body.classList.contains("home"))return;["tcur","tspot","tpick","ttime","tscore","tquiz","tsplit","rcam"].forEach(function(i){var e=$(i);e&&e.remove()});rec&&rec.stop()}).observe(document.body,{attributes:true,attributeFilter:["class"]});
 })();
 </script>
