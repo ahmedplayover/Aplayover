@@ -5,16 +5,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: unzip -o *.zip -d p
       - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
+        with: {distribution: temurin, java-version: '17'}
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
-      - run: gradle -p p assembleRelease
+        with: {gradle-version: '8.7'}
+      - name: prepare
+        run: |
+          unzip -oq Whiteboard-github-v26*.zip -d p
+          D=$(dirname "$(find p -name build.gradle | head -n 1)")
+          cp index.html "$D/assets/index.html"
+          cp M.java "$D/src/app/wb/M.java"
+          cp AndroidManifest.xml build.gradle "$D/"
+          grep versionCode "$D/build.gradle"
+          echo "DIR=$D" >> $GITHUB_ENV
+      - run: gradle assembleRelease
+        working-directory: ${{ env.DIR }}
       - uses: actions/upload-artifact@v4
         with:
-          name: Whiteboard
-          path: p/build/outputs/apk/release/*.apk
+          name: Whiteboard-v29
+          path: ${{ env.DIR }}/build/outputs/apk/release/*.apk
